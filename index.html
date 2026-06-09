@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Disk Usage Report</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
+        font-size: 13px;
+        background: #0f1117;
+        color: #c9d1d9;
+        padding: 24px;
+      }
+
+      h1 {
+        font-size: 16px;
+        font-weight: 600;
+        color: #e6edf3;
+        margin-bottom: 4px;
+      }
+
+      .meta {
+        color: #6e7681;
+        font-size: 12px;
+        margin-bottom: 20px;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+
+      .toolbar label {
+        cursor: pointer;
+        padding: 6px 12px;
+        background: #21262d;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        color: #58a6ff;
+        font-size: 12px;
+        transition: background 0.15s;
+      }
+      .toolbar label:hover {
+        background: #2d333b;
+      }
+      #file-input {
+        display: none;
+      }
+      #file-label {
+        color: #6e7681;
+        font-size: 12px;
+      }
+
+      .summary {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+
+      .card {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 8px;
+        padding: 12px 16px;
+        min-width: 140px;
+      }
+      .card .label {
+        font-size: 11px;
+        color: #6e7681;
+        margin-bottom: 4px;
+      }
+      .card .value {
+        font-size: 20px;
+        font-weight: 600;
+        color: #e6edf3;
+      }
+      .card .sub {
+        font-size: 11px;
+        color: #6e7681;
+        margin-top: 2px;
+        word-break: break-all;
+      }
+
+      .controls {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+
+      #search {
+        flex: 1;
+        max-width: 320px;
+        padding: 6px 10px;
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        color: #c9d1d9;
+        font-family: inherit;
+        font-size: 12px;
+        outline: none;
+      }
+      #search::placeholder {
+        color: #484f58;
+      }
+      #search:focus {
+        border-color: #58a6ff;
+      }
+
+      #sort-select {
+        padding: 6px 10px;
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        color: #c9d1d9;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        outline: none;
+      }
+      #sort-select:focus {
+        border-color: #58a6ff;
+      }
+
+      .section-title {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #6e7681;
+        margin-bottom: 10px;
+      }
+
+      .tree {
+        margin-bottom: 32px;
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 0;
+        border-bottom: 1px solid #161b22;
+        cursor: pointer;
+      }
+      .row:hover {
+        background: #161b22;
+      }
+      .row-name {
+        width: 220px;
+        flex-shrink: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .row-path {
+        font-size: 11px;
+        color: #484f58;
+        padding: 1px 0 5px 34px;
+        border-bottom: 1px solid #161b22;
+      }
+
+      mark {
+        background: #3d2b00;
+        color: #ffa657;
+        border-radius: 2px;
+      }
+
+      .bar-wrap {
+        flex: 1;
+        height: 14px;
+        background: #21262d;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .bar {
+        height: 100%;
+        border-radius: 3px;
+        min-width: 2px;
+      }
+
+      .row-size {
+        width: 70px;
+        text-align: right;
+        flex-shrink: 0;
+        font-size: 12px;
+        color: #6e7681;
+      }
+
+      .toggle {
+        font-size: 10px;
+        color: #6e7681;
+        width: 14px;
+        flex-shrink: 0;
+        user-select: none;
+      }
+
+      .children {
+        overflow: hidden;
+      }
+      .children.collapsed {
+        display: none;
+      }
+
+      .no-results {
+        color: #6e7681;
+        padding: 20px 0;
+      }
+
+      #empty {
+        color: #6e7681;
+        padding: 40px 0;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <label for="file-input">Load JSON</label>
+      <input type="file" id="file-input" accept=".json" />
+      <span id="file-label">no file loaded</span>
+    </div>
+
+    <div id="report" style="display: none">
+      <h1 id="root-title"></h1>
+      <div class="meta" id="meta"></div>
+
+      <div class="summary" id="summary"></div>
+
+      <div class="controls">
+        <input
+          type="text"
+          id="search"
+          placeholder="Search folder name..."
+          autocomplete="off"
+        />
+        <select id="sort-select">
+          <option value="size-desc">Size ↓</option>
+          <option value="size-asc">Size ↑</option>
+          <option value="name-asc">Name A–Z</option>
+          <option value="name-desc">Name Z–A</option>
+        </select>
+      </div>
+
+      <div class="tree">
+        <div class="section-title" id="tree-label">Folder tree</div>
+        <div id="tree-root"></div>
+      </div>
+    </div>
+
+    <div id="empty">
+      Load a <code>win-du-report.v1</code> JSON file to begin.
+    </div>
+
+    <script>
+      const JSON_FILE = "target/du-report.json";
+
+      let currentData = null;
+      let byParent = {};
+      let sortKey = "size-desc";
+      let searchQuery = "";
+
+      function esc(str) {
+        return str
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function highlight(name, query) {
+        if (!query) return esc(name);
+        const idx = name.toLowerCase().indexOf(query.toLowerCase());
+        if (idx === -1) return esc(name);
+        return (
+          esc(name.slice(0, idx)) +
+          "<mark>" +
+          esc(name.slice(idx, idx + query.length)) +
+          "</mark>" +
+          esc(name.slice(idx + query.length))
+        );
+      }
+
+      function formatDuration(ms) {
+        const s = Math.floor(ms / 1000);
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        const mm = String(m).padStart(2, "0");
+        const ss = String(sec).padStart(2, "0");
+        return h > 0 ? `${h}h ${mm}:${ss}` : `${mm}:${ss}`;
+      }
+
+      function sorted(arr) {
+        return arr.slice().sort((a, b) => {
+          switch (sortKey) {
+            case "size-asc":
+              return a.sizeBytes - b.sizeBytes;
+            case "name-asc":
+              return a.name.localeCompare(b.name);
+            case "name-desc":
+              return b.name.localeCompare(a.name);
+            default:
+              return b.sizeBytes - a.sizeBytes;
+          }
+        });
+      }
+
+      function depthStyle(depth) {
+        const indent = (depth - 1) * 20;
+        const alpha = Math.max(0.15, 1 - (depth - 1) * 0.18);
+        const textColor =
+          depth === 1 ? "#e6edf3" : depth === 2 ? "#8b949e" : "#6e7681";
+        const sizeColor = depth === 1 ? "#58a6ff" : "#6e7681";
+        const fontWeight = depth === 1 ? "600" : "400";
+        const barColor = `rgba(31,111,235,${alpha})`;
+        return { indent, barColor, textColor, sizeColor, fontWeight };
+      }
+
+      function buildRows(parentPath, depth, rootBytes) {
+        const children = sorted(byParent[parentPath] || []);
+        if (!children.length) return "";
+
+        return children
+          .map((f) => {
+            const pct =
+              rootBytes > 0 ? ((f.sizeBytes / rootBytes) * 100).toFixed(1) : 0;
+            const hasChildren = !!byParent[f.path]?.length;
+            const s = depthStyle(depth);
+            const toggle = hasChildren
+              ? '<span class="toggle">&#9658;</span>'
+              : '<span class="toggle"></span>';
+            const childBlock = hasChildren
+              ? `<div class="children collapsed">${buildRows(f.path, depth + 1, rootBytes)}</div>`
+              : "";
+
+            return `<div>
+              <div class="row" style="padding-left:${s.indent}px;color:${s.textColor};font-weight:${s.fontWeight}" data-path="${esc(f.path)}">
+                ${toggle}
+                <span class="row-name" title="${esc(f.relativePath)}">${esc(f.name)}</span>
+                <div class="bar-wrap"><div class="bar" style="width:${pct}%;background:${s.barColor}"></div></div>
+                <span class="row-size" style="color:${s.sizeColor}">${f.size}</span>
+              </div>
+              ${childBlock}
+            </div>`;
+          })
+          .join("");
+      }
+
+      function buildFlat(query, rootBytes) {
+        const q = query.toLowerCase();
+        const matches = sorted(
+          currentData.folders.filter((f) => f.name.toLowerCase().includes(q)),
+        );
+        if (!matches.length) return '<div class="no-results">No results.</div>';
+
+        return matches
+          .map((f) => {
+            const pct =
+              rootBytes > 0 ? ((f.sizeBytes / rootBytes) * 100).toFixed(1) : 0;
+            const s = depthStyle(f.depth);
+            return `
+              <div class="row" style="color:${s.textColor};font-weight:${s.fontWeight}">
+                <span class="toggle"></span>
+                <span class="row-name" title="${esc(f.relativePath)}">${highlight(f.name, query)}</span>
+                <div class="bar-wrap"><div class="bar" style="width:${pct}%;background:${s.barColor}"></div></div>
+                <span class="row-size" style="color:${s.sizeColor}">${f.size}</span>
+              </div>
+              <div class="row-path">${esc(f.relativePath)}</div>`;
+          })
+          .join("");
+      }
+
+      function rerenderTree() {
+        if (!currentData) return;
+        const rootBytes = currentData.summary.rootSizeBytes;
+        const treeRoot = document.getElementById("tree-root");
+        const label = document.getElementById("tree-label");
+
+        if (searchQuery) {
+          label.textContent = "Search results";
+          treeRoot.innerHTML = buildFlat(searchQuery, rootBytes);
+        } else {
+          label.textContent = "Folder tree";
+          treeRoot.innerHTML = buildRows(currentData.root, 1, rootBytes);
+        }
+      }
+
+      function render(data) {
+        currentData = data;
+        byParent = {};
+        for (const f of data.folders) {
+          if (!byParent[f.parentPath]) byParent[f.parentPath] = [];
+          byParent[f.parentPath].push(f);
+        }
+
+        document.getElementById("empty").style.display = "none";
+        document.getElementById("report").style.display = "";
+        document.getElementById("root-title").textContent = data.root;
+        document.getElementById("meta").textContent =
+          "Generated " +
+          new Date(data.generatedAt).toLocaleString() +
+          "  ·  max depth " +
+          data.maxDepth;
+
+        const s = data.summary;
+        document.getElementById("summary").innerHTML = `
+          <div class="card"><div class="label">Total size</div><div class="value">${s.rootSize}</div></div>
+          <div class="card"><div class="label">Folders</div><div class="value">${s.folderCount}</div></div>
+          <div class="card"><div class="label">Largest folder</div><div class="value">${s.largestFolder.size}</div><div class="sub">${esc(s.largestFolder.relativePath)}</div></div>
+          ${data.scanDurationMs != null ? `<div class="card"><div class="label">Scan duration</div><div class="value">${formatDuration(data.scanDurationMs)}</div></div>` : ""}
+        `;
+
+        rerenderTree();
+      }
+
+      document.getElementById("tree-root").addEventListener("click", (e) => {
+        const row = e.target.closest(".row");
+        if (!row) return;
+        const block = row.parentElement.querySelector(":scope > .children");
+        if (!block) return;
+        block.classList.toggle("collapsed");
+        const toggle = row.querySelector(".toggle");
+        if (toggle)
+          toggle.innerHTML = block.classList.contains("collapsed")
+            ? "&#9658;"
+            : "&#9660;";
+      });
+
+      document.getElementById("sort-select").addEventListener("change", (e) => {
+        sortKey = e.target.value;
+        rerenderTree();
+      });
+
+      document.getElementById("search").addEventListener("input", (e) => {
+        searchQuery = e.target.value.trim();
+        rerenderTree();
+      });
+
+      document.getElementById("file-input").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        document.getElementById("file-label").textContent = file.name;
+        const reader = new FileReader();
+        reader.onload = (ev) => render(JSON.parse(ev.target.result));
+        reader.readAsText(file);
+      });
+
+      // @win-du:autoload-start
+      if (location.protocol !== "file:") {
+        fetch(JSON_FILE)
+          .then((r) => r.json())
+          .then(render)
+          .catch(() => {});
+      }
+      // @win-du:autoload-end
+    </script>
+  </body>
+</html>
